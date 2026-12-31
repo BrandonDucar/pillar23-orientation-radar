@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Check out Pillar 23
+        uses: actions/checkout@v4
+        with:
+          path: pillar23
+
+      - name: Check out the pinned Thread C gate dependency
+        uses: actions/checkout@v4
+        with:
+          repository: BrandonDucar/preflight-gate
+          ref: 30a026082a5762a441652920ba475f8d4505eb39
+          path: preflight-gate
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Test Pillar 23 v2 core
+        working-directory: pillar23
+        run: python -m unittest test_dreamnet_orientation_radar_v2 -v
+
+      - name: Test historical v1 compatibility
+        working-directory: pillar23
+        run: PYTHONPATH=history python -m unittest discover -s history -p "test_*.py" -v
+
+      - name: Test live-lake bridge with pinned Thread C gate
+        working-directory: pillar23
+        env:
+          PYTHONPATH: ${{ github.workspace }}/pillar23/history:${{ github.workspace }}/pillar23/bridge:${{ github.workspace }}/preflight-gate/history
+        run: python -m unittest discover -s bridge -p "test_*.py" -v
+
+      - name: Compile all Python modules
+        working-directory: pillar23
+        run: python -m py_compile dreamnet_orientation_radar_v2.py history/dreamnet_orientation_radar.py bridge/pillar23_live_lake_bridge_20261230.py
